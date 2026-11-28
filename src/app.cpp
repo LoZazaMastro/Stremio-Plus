@@ -142,6 +142,9 @@ void App::load_settings() {
 		const double torrent_profile = jnum(j, "torrent_speed_profile", 2);
 		settings_.torrent_speed_profile = std::isfinite(torrent_profile) && torrent_profile >= 0 &&
 		    torrent_profile <= 2 && std::floor(torrent_profile) == torrent_profile ? int(torrent_profile) : 2;
+		const double stream_cache = jnum(j, "stream_cache_mode", 0);
+		settings_.stream_cache_mode = std::isfinite(stream_cache) && stream_cache >= 0 &&
+		    stream_cache <= 2 && std::floor(stream_cache) == stream_cache ? int(stream_cache) : 0;
 		settings_.subtitle_langs = jstr(j, "subtitle_languages", settings_.subtitle_langs);
 		settings_.auto_subtitles = jbool(j, "auto_subtitles", settings_.auto_subtitles);
 		settings_.download_directory = jstr(j, "download_directory");
@@ -235,6 +238,7 @@ void App::load_settings() {
 	}
 	w_sub_size = settings_.sub_size;
 	bt::Engine::get().set_speed_profile(static_cast<bt::SpeedProfile>(settings_.torrent_speed_profile));
+	NetStream::set_cache_mode(static_cast<NetStream::CacheMode>(settings_.stream_cache_mode));
 	save_settings();
 }
 
@@ -264,6 +268,7 @@ void App::flush_settings(bool synchronous) {
         {"download_sort", settings_.download_sort},
         {"builtin_torrents", settings_.builtin_torrents},
         {"torrent_speed_profile", settings_.torrent_speed_profile},
+        {"stream_cache_mode", settings_.stream_cache_mode},
         {"subtitle_languages", settings_.subtitle_langs}, {"auto_subtitles", settings_.auto_subtitles},
         {"subtitle_size", settings_.sub_size}, {"audio_languages", settings_.audio_langs},
         {"subtitle_color", settings_.sub_color}, {"subtitle_effect", settings_.sub_effect},

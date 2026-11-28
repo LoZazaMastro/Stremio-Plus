@@ -133,6 +133,7 @@ struct Settings {
 	std::string server_url;
 	bool builtin_torrents = true;
 	int torrent_speed_profile = 2; // 0 Balanced, 1 Fast, 2 Ultra fast
+	int stream_cache_mode = 0;     // 0 Memory (128 MB), 1 Memory (256 MB), 2 Storage (Disk)
 	std::string download_directory;
 	int download_sort = 2; // Title A-Z, newest release year, newest download.
 	std::string subtitle_langs = "ita, eng";

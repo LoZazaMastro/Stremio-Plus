@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -45,9 +46,17 @@ public:
 	int read(uint8_t* buf, int n);
 	int64_t seek(int64_t offset, int whence);
 
+	enum class CacheMode {
+		Memory128 = 0,  // 128 MiB in RAM (default; avoids PS5 /data writeback stalls)
+		Memory256 = 1,  // 256 MiB in RAM
+		Storage = 2,    // up to 6 GiB on storage via unlocked pread/pwrite
+	};
+
 	// An AVIOContext reading this stream; free with close_avio().
-	// Where big streams keep their read-ahead (the app's storage).
+	// Where big streams keep their read-ahead when Storage mode is selected.
 	static void set_cache_dir(const std::string& dir);
+	static void set_cache_mode(CacheMode mode);
+	static CacheMode cache_mode();
 
 	static AVIOContext* open_avio(const std::string& url, const std::vector<std::string>& headers,
 	                              const std::atomic<bool>* abort, std::string* error, bool parallel = false);
@@ -79,22 +88,29 @@ private:
 		int64_t len = 0;
 		std::vector<uint8_t> data;  // when the read-ahead is in memory
 	};
+	struct CacheFile {
+		int fd = -1;
+		std::string path;
+		~CacheFile();
+	};
 	void start_parallel();
 	void worker();
 	int read_parallel(std::unique_lock<std::mutex>& lock, uint8_t* buf, int n);
-	void drop_disk_cache(const char* why);
+	void drop_disk_cache(const char* why, int err);
 	void log_speed(int64_t bytes);
 	bool parallel_wanted_ = false, parallel_ = false;
-	int window_ = 32;           // chunks held ahead of the reader
-	FILE* cache_ = nullptr;     // the read-ahead on storage (slot i at i x 4 MB)
-	std::string cache_path_;
+	int window_ = 64;                      // chunks held in the parallel window
+	std::atomic<int> window_atomic_{64};   // lock-free mirror for curl progress callbacks
+	std::shared_ptr<CacheFile> cache_;     // optional storage cache (slot i at i x kChunk)
 	double speed_at_ = 0;
 	int64_t speed_bytes_ = 0;
 	std::string final_url_;  // after redirects, so each chunk goes straight there
 	void* cur_curl_ = nullptr;  // the single download's handle (for its final URL)
 	std::vector<Chunk> chunks_;
 	std::vector<std::thread> workers_;
-	int64_t window_base_ = 0;  // first chunk of the window
+	int64_t window_base_ = 0;              // first chunk of the window
+	std::atomic<int64_t> window_base_atomic_{0};
+	int64_t reader_chunk_ = 0;             // chunk currently being read (prioritized by workers)
 	int64_t par_bytes_ = 0;
 	double par_started_ = 0;
 
@@ -110,6 +126,7 @@ private:
 	std::condition_variable cv_;
 	std::thread thread_;
 	bool stop_ = false;
+	std::atomic<bool> stop_atomic_{false};
 
 	// Requests to the download thread: (re)start at req_pos_ when gen_ moves.
 	int gen_ = 0, started_gen_ = -1;
