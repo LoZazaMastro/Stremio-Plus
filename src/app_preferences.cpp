@@ -17,7 +17,7 @@ namespace {
 enum Row {
     Account, Language, DateComponents, DateFormat, TorrentSpeed, DownloadDirectory, SubLangs, AutoSubs, SubSize,
     SubBackground, SubColor, SubEffect, SubFont, SubDelay,
-    AudioLangs, Autoplay, NextEpisodeDelay, SeekStep, ShoulderSeekStep, Resolution, ReducedMotion, Contrast,
+    AudioLangs, Autoplay, NextEpisodeDelay, SeekStep, ShoulderSeekStep, StreamCache, Resolution, ReducedMotion, Contrast,
     ControllerLight, Sounds, Volume, Statistics, Addons, Reload, DiagServer, Exit,
     AudioPassthrough, DisplayRefresh, HdrOutput, Count
 };
@@ -202,6 +202,11 @@ void App::settings_refresh() {
     row(ShoulderSeekStep, "shoulder_seek_seconds", t("Salto con L1 / R1", "L1 / R1 seek interval"),
         t("Durata indipendente dal salto con la croce direzionale.", "Independent from the directional seek interval."));
     slider(ShoulderSeekStep, float(settings_.shoulder_seek_seconds), 5, 300, 5, " s");
+    row(StreamCache, "stream_cache_mode", t("Cache di streaming", "Stream cache"),
+        t("Dove mantenere il buffer anticipato per i flussi diretti. Memoria evita rallentamenti del disco su PS5; Archiviazione consente un buffer più grande per connessioni lente. Si applica al prossimo video.",
+          "Where to hold read-ahead data for direct streams. Memory avoids PS5 storage stalls; Storage allows a larger buffer for slow connections. Applies to the next video."));
+    choice(StreamCache, {t("Memoria (128 MB)", "Memory (128 MB)"), t("Memoria (256 MB)", "Memory (256 MB)"),
+        t("Archiviazione (Disco)", "Storage (Disk)")}, std::clamp(settings_.stream_cache_mode, 0, 2));
     row(Resolution, "display_resolution", t("Risoluzione di uscita", "Output resolution"),
         t("Automatico segue la risoluzione della PS5. Si applica al prossimo avvio. La risoluzione effettiva dipende dalla console e dalla TV; 1080p se non disponibile.",
           "Automatic follows the PS5 resolution. Applies next launch. The effective resolution depends on the console and TV; 1080p if unavailable."));
@@ -264,6 +269,10 @@ void App::set_setting_value(int row, float value) {
     case NextEpisodeDelay: settings_.next_episode_delay_seconds = next_episode_delays[std::clamp(n, 0, 5)]; break;
     case SeekStep: settings_.seek_seconds = std::clamp(n, 5, 60); break;
     case ShoulderSeekStep: settings_.shoulder_seek_seconds = std::clamp(n, 5, 300); break;
+    case StreamCache:
+        settings_.stream_cache_mode = std::clamp(n, 0, 2);
+        NetStream::set_cache_mode(static_cast<NetStream::CacheMode>(settings_.stream_cache_mode));
+        break;
     case Resolution: settings_.display_resolution = std::clamp(n, 0, 3) - 1; break;
     case ReducedMotion: settings_.reduced_motion = n != 0; break;
     case Contrast: settings_.high_contrast = n != 0; break;

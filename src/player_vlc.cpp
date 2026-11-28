@@ -837,7 +837,7 @@ struct Player::Vlc {
             media = libvlc_media_new_path(instance, path.c_str());
         } else media = libvlc_media_new_location(instance, options.url.c_str());
         if (!media) { fail(libvlc_errmsg() ? libvlc_errmsg() : "VLC could not create this media input."); return false; }
-        libvlc_media_add_option(media, ":network-caching=1500");
+        libvlc_media_add_option(media, ":network-caching=3000");
         libvlc_media_add_option(media, ":file-caching=750");
         libvlc_media_add_option(media, ":no-sub-autodetect-file");
         libvlc_media_add_option(media, ":sub-track=-1");
