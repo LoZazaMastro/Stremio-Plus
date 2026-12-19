@@ -115,10 +115,44 @@ int main(int argc, char **argv)
     }
     const float scale = stbtt_ScaleForMappingEmToPixels(&font, pixel_size);
 
+    // Optional 7th argument: a font used only for Arabic-script codepoints
+    // (e.g. Noto Naskh Arabic UI), so Arabic subtitles look like official Stremio.
+    std::vector<unsigned char> arabic_ttf;
+    stbtt_fontinfo arabic_font;
+    bool has_arabic = false;
+    float arabic_scale = scale;
+    if (argc > 7)
+    {
+        std::ifstream arabic_input(argv[7], std::ios::binary);
+        arabic_ttf.assign(std::istreambuf_iterator<char>(arabic_input), std::istreambuf_iterator<char>());
+        if (arabic_ttf.empty() ||
+            !stbtt_InitFont(&arabic_font, arabic_ttf.data(), stbtt_GetFontOffsetForIndex(arabic_ttf.data(), 0)))
+        {
+            std::fprintf(stderr, "cannot read font %s\n", argv[7]);
+            return 1;
+        }
+        has_arabic = true;
+        // Arabic scale factor: Naskh letters are drawn small for their em, so enlarge a bit.
+        const float arabic_boost = std::getenv("ARABIC_SCALE") ? std::strtof(std::getenv("ARABIC_SCALE"), nullptr) : 1.15f;
+        arabic_scale = stbtt_ScaleForMappingEmToPixels(&arabic_font, pixel_size * arabic_boost);
+    }
+    // Only the forms the subtitle shaper (fribidi) emits: base letters,
+    // Persian/Urdu forms (FB50-FBFF) and contextual forms incl. lam-alef
+    // (FE70-FEFF). Noto's large ligature block FC00-FDFF is never produced and
+    // would push the atlas past the app's 4 MiB font-file limit.
+    auto is_arabic = [](int cp) {
+        return (cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0x0750 && cp <= 0x077F) ||
+               (cp >= 0x08A0 && cp <= 0x08FF) || (cp >= 0xFB50 && cp <= 0xFBFF) ||
+               (cp >= 0xFE70 && cp <= 0xFEFF);
+    };
+
     std::vector<Baked> glyphs;
     for (int codepoint : codepoints(european))
     {
-        if (codepoint != ' ' && stbtt_FindGlyphIndex(&font, codepoint) == 0)
+        const bool use_arabic = has_arabic && is_arabic(codepoint) && stbtt_FindGlyphIndex(&arabic_font, codepoint) != 0;
+        stbtt_fontinfo *src = use_arabic ? &arabic_font : &font;
+        const float src_scale = use_arabic ? arabic_scale : scale;
+        if (codepoint != ' ' && stbtt_FindGlyphIndex(src, codepoint) == 0)
         {
             std::fprintf(stderr, "skipping U+%04X (not in font)\n", codepoint);
             continue;
@@ -127,9 +161,9 @@ int main(int argc, char **argv)
         glyph.codepoint = codepoint;
         int advance = 0;
         int bearing = 0;
-        stbtt_GetCodepointHMetrics(&font, codepoint, &advance, &bearing);
-        glyph.advance = static_cast<float>(advance) * scale;
-        glyph.bitmap = stbtt_GetCodepointSDF(&font, scale, codepoint, range, 128,
+        stbtt_GetCodepointHMetrics(src, codepoint, &advance, &bearing);
+        glyph.advance = static_cast<float>(advance) * src_scale;
+        glyph.bitmap = stbtt_GetCodepointSDF(src, src_scale, codepoint, range, 128,
                                              128.0f / static_cast<float>(range), &glyph.w, &glyph.h,
                                              &glyph.xoff, &glyph.yoff);
         glyphs.push_back(glyph);
@@ -177,6 +211,9 @@ int main(int argc, char **argv)
     {
         for (const Baked &b : glyphs)
         {
+            // Arabic glyphs from the fallback font get no DejaVu kerning.
+            if (has_arabic && (is_arabic(a.codepoint) || is_arabic(b.codepoint)))
+                continue;
             const int kern = stbtt_GetCodepointKernAdvance(&font, a.codepoint, b.codepoint);
             if (kern != 0)
                 kerns.push_back(ff::Kern{static_cast<std::uint32_t>(a.codepoint),
@@ -225,6 +262,13 @@ int main(int argc, char **argv)
         put(out, kern);
     out.insert(out.end(), atlas.begin(), atlas.end());
 
+    // hui::save::read_file refuses fonts above 4 MiB; the app would then fall
+    // back to the UI font and show '?' for every Arabic letter.
+    if (out.size() > (4u << 20))
+    {
+        std::fprintf(stderr, "%s would be %zu bytes, above the app's 4 MiB font limit\n", argv[2], out.size());
+        return 1;
+    }
     std::FILE *file = std::fopen(argv[2], "wb");
     if (file == nullptr || std::fwrite(out.data(), 1, out.size(), file) != out.size())
     {
