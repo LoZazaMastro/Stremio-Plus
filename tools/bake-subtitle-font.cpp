@@ -169,6 +169,22 @@ int main(int argc, char **argv)
         glyphs.push_back(glyph);
     }
 
+    // Invisible direction/format marks (LRM/RLM, LRE/RLE/PDF/LRO/RLO, the
+    // isolates, ALM, ZWSP/ZWNJ/ZWJ, BOM). Arabic subtitle files often start
+    // lines with them; with no glyph the renderer drew '?'. They are baked as
+    // empty, zero-width glyphs so they draw as nothing.
+    const int invisible[] = {0x061C, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202A, 0x202B,
+                             0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF};
+    for (int codepoint : invisible)
+    {
+        glyphs.erase(std::remove_if(glyphs.begin(), glyphs.end(),
+                                    [&](const Baked &g) { return g.codepoint == codepoint; }),
+                     glyphs.end());
+        Baked glyph;
+        glyph.codepoint = codepoint;
+        glyphs.push_back(glyph);
+    }
+
     // Shelf packing, tallest first, one pixel of spacing.
     std::vector<Baked *> order;
     for (Baked &glyph : glyphs)
